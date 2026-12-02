@@ -6,6 +6,8 @@ Changelog
 
 - Avoid to call queue.process a second time when indexing.
   [sgeulette]
+- Made the queue processing guard per thread, to avoid a `KeyError` with concurrent threads (DMS-1271).
+  [chris-adam]
 
 2.1 (2018-07-20)
 ----------------

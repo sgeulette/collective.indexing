@@ -1,4 +1,3 @@
-from collective.indexing.config import processing
 from logging import getLogger
 from threading import local
 from transaction import get as getTransaction
@@ -51,10 +50,12 @@ class QueueTM(local):
         pass
 
     def before_commit(self):
-        processing.add(self.queue)
-        self.queue.process()
-        self.queue.clear()
-        processing.remove(self.queue)
+        self.queue.processing = True
+        try:
+            self.queue.process()
+            self.queue.clear()
+        finally:
+            self.queue.processing = False
 
     def tpc_vote(self, transaction):
         pass
