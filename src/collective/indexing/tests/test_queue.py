@@ -321,6 +321,7 @@ class QueueThreadTests(TestCase):
         proc = BlockingProcessor()
         provideUtility(proc, IIndexQueueProcessor)
         self.addCleanup(getGlobalSiteManager().unregisterUtility, proc, IIndexQueueProcessor)
+        self.addCleanup(abort)          # me.index() joined the transaction
         flushed, reentrant = [], []
         def runner():
             processing.wait(5)
@@ -336,4 +337,3 @@ class QueueThreadTests(TestCase):
         thread.join()
         self.assertEqual(flushed, [1])
         self.assertEqual(reentrant, [0])
-        abort()
