@@ -1,7 +1,9 @@
 from unittest import TestCase
-from threading import Thread, currentThread
+from threading import Event, Thread, currentThread
 from time import sleep
 
+from transaction import abort
+from zope.component import getGlobalSiteManager
 from zope.component import provideUtility
 from zope.testing.cleanup import CleanUp
 
@@ -10,7 +12,9 @@ from collective.indexing.interfaces import IIndexQueue
 from collective.indexing.interfaces import IIndexQueueProcessor
 from collective.indexing.queue import getQueue
 from collective.indexing.queue import IndexQueue
+from collective.indexing.queue import processQueue
 from collective.indexing.tests import utils
+from collective.indexing.transactions import QueueTM
 
 
 class QueueTests(CleanUp, TestCase):
@@ -300,3 +304,36 @@ class QueueThreadTests(TestCase):
             queue = queues[thread]
             names = [name for op, name, attrs in queue]
             self.assertEquals(names, [tid] * idx)
+
+    def testProcessQueue(self):
+        """ the processing guard must be per thread:  another thread flushing or
+            committing its own queue while this one is processing must neither
+            be skipped nor make this one fail (`KeyError` on the guard) """
+        me = self.me
+        processing = Event()            # this thread is processing its queue
+        committed = Event()             # the other thread has committed
+        class BlockingProcessor(utils.MockQueueProcessor):
+            def index(self, obj, attributes=None):
+                if obj == 'foo':        # this thread waits for the other one
+                    reentrant.append(processQueue())    # not processed twice
+                    processing.set()
+                    committed.wait(5)
+        proc = BlockingProcessor()
+        provideUtility(proc, IIndexQueueProcessor)
+        self.addCleanup(getGlobalSiteManager().unregisterUtility, proc, IIndexQueueProcessor)
+        flushed, reentrant = [], []
+        def runner():
+            processing.wait(5)
+            me.index('bar')
+            flushed.append(processQueue())  # its own queue is flushed...
+            me.index('baz')
+            QueueTM(me).before_commit()     # and committed
+            committed.set()
+        thread = Thread(target=runner)
+        thread.start()
+        me.index('foo')
+        self.assertEqual(processQueue(), 1)
+        thread.join()
+        self.assertEqual(flushed, [1])
+        self.assertEqual(reentrant, [0])
+        abort()

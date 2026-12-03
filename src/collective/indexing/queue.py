@@ -6,7 +6,7 @@ from Acquisition import aq_base, aq_inner, aq_parent
 
 from collective.indexing.interfaces import IIndexQueue
 from collective.indexing.interfaces import IIndexQueueProcessor
-from collective.indexing.config import INDEX, REINDEX, UNINDEX, processing
+from collective.indexing.config import INDEX, REINDEX, UNINDEX
 from collective.indexing.transactions import QueueTM
 
 debug = getLogger('collective.indexing.queue').debug
@@ -24,7 +24,6 @@ def getQueue():
     global localQueue
     if localQueue is None:
         localQueue = IndexQueue()
-        processing.clear()
     return localQueue
 
 
@@ -32,13 +31,13 @@ def processQueue():
     """ process the queue (for this thread) immediately """
     queue = getQueue()
     processed = 0
-    if queue.length() and not queue in processing:
+    if queue.length() and not queue.processing:
         debug('auto-flushing %d items: %r', queue.length(), queue.getState())
         try:
-            processing.add(queue)
+            queue.processing = True
             processed = queue.process()
         finally:
-            processing.remove(queue)
+            queue.processing = False
     return processed
 
 
@@ -78,6 +77,10 @@ def wrap(obj):
 class IndexQueue(local):
 
     implements(IIndexQueue)
+
+    # set while this thread processes its queue, to avoid processing it twice;
+    # the queue is shared by all threads but, being a `local`, its attributes are not
+    processing = False
 
     def __init__(self):
         self.queue = []
